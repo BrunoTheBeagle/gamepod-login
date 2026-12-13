@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline'; connect-src https://fcmxvqdqnapdjsfiatia.supabase.co; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>GamePod sign-in</title>
+<style>
+  :root { --bg:#0e1116; --card:#171b22; --text:#e8ecf2; --muted:#9aa3b2; --accent:#5b8cff; --bad:#ff6b6b; --good:#38c98a; --line:#2a303b; }
+  @media (prefers-color-scheme: light) { :root { --bg:#f4f6fa; --card:#fff; --text:#141820; --muted:#5d6675; --line:#dde2ea; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width:420px; min-height:100vh; margin:0 auto; padding:32px 16px; display:flex; flex-direction:column; justify-content:center; }
+  header { text-align:center; }
+  header img { width:80px; height:auto; display:block; margin:0 auto 14px; }
+  h1 { margin:0; }
+  .intro { margin:0; padding:12px 16px; display:flex; gap:10px; align-items:flex-start; text-align:left; font-size:14px; line-height:1.4; }
+  .intro svg { flex:none; width:18px; height:18px; margin-top:1px; color:var(--accent); }
+  .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+  p.muted, .muted { color:var(--muted); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px; margin-top:20px; }
+  .tabs { display:flex; gap:8px; margin-bottom:16px; }
+  .tabs button { flex:1; background:none; border:1px solid var(--line); color:var(--text); padding:10px; border-radius:10px; font:inherit; }
+  .tabs button[aria-selected="true"] { border-color:var(--accent); color:var(--accent); font-weight:600; }
+  label { display:block; font-size:14px; color:var(--muted); margin:12px 0 4px; }
+  input { width:100%; padding:12px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--text); font:inherit; }
+  input.code { text-transform:uppercase; letter-spacing:3px; font-weight:600; text-align:center; }
+  .hint { font-size:13px; margin-top:4px; min-height:18px; }
+  .hint.bad { color:var(--bad); } .hint.good { color:var(--good); }
+  button.go { width:100%; margin-top:18px; padding:13px; border:0; border-radius:10px; background:var(--accent); color:#fff; font:inherit; font-weight:600; }
+  button.go:disabled { opacity:.5; }
+  .msg { margin-top:14px; } .msg.bad { color:var(--bad); }
+  .done { text-align:center; } .done .big { font-size:48px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1><img src="gamepod-p.svg" alt=""><span class="sr-only">GamePod</span></h1>
+    <p class="card intro muted"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="10" cy="6.2" r="1.1" fill="currentColor"/><path d="M10 9v5.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Sign in to link your console. Your password stays on this page; the console only gets a sign-in.</span></p>
+  </header>
+
+  <div class="card" id="form">
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tab-in" aria-selected="true">Sign in</button>
+      <button role="tab" id="tab-up" aria-selected="false">Create account</button>
+    </div>
+    <label for="code">Code on your TV</label>
+    <input id="code" class="code" maxlength="9" autocomplete="off" placeholder="ABCD-EFGH">
+    <div id="up-only" hidden>
+      <label for="username">Username</label>
+      <input id="username" maxlength="16" autocomplete="username" autocapitalize="off" spellcheck="false">
+      <div class="hint muted" id="uhint">3 to 16 letters, digits or _. Friends see this name.</div>
+    </div>
+    <label for="email">E-mail</label>
+    <input id="email" type="email" autocomplete="email">
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" minlength="8">
+    <button class="go" id="go">Sign in and link console</button>
+    <div class="msg" id="msg" role="status"></div>
+  </div>
+
+  <div class="card done" id="done" hidden>
+    <div class="big">✓</div>
+    <h2>Your GamePod is signed in</h2>
+    <p class="muted" id="who"></p>
+    <p class="muted">You can close this page.</p>
+  </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.115.0/dist/umd/supabase.js"
+        integrity="sha384-CLZeq1dk8+Uzrs7TVvBUdlFoV5F0DMqgRoeHa8g5wJcuPe5SkVfEvdxB0ZuzlnBQ" crossorigin="anonymous"></script>
+<script>
+// Public by design (see /usr/share/gamepod/online.json); what is allowed is decided by the
+// database's row level security and the device-login function.
+const SUPABASE_URL = "https://fcmxvqdqnapdjsfiatia.supabase.co";
+const SUPABASE_KEY = "sb_publishable_MAJab7h90s5J08awNf1xzQ_PgeMDdqU";
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false } });
+const $ = (id) => document.getElementById(id);
+let mode = "in";
+
+const code = new URLSearchParams(location.search).get("code");
+if (code) $("code").value = code.toUpperCase();
+
+function setMode(m) {
+  mode = m;
+  $("tab-in").setAttribute("aria-selected", m === "in");
+  $("tab-up").setAttribute("aria-selected", m === "up");
+  $("up-only").hidden = m !== "up";
+  $("password").autocomplete = m === "up" ? "new-password" : "current-password";
+  $("go").textContent = m === "up" ? "Create account and link console" : "Sign in and link console";
+  $("msg").textContent = "";
+}
+$("tab-in").onclick = () => setMode("in");
+$("tab-up").onclick = () => setMode("up");
+
+const USERNAME = /^[A-Za-z0-9_]{3,16}$/;
+let checkTimer, nameFree = false;
+$("username").oninput = () => {
+  clearTimeout(checkTimer);
+  const name = $("username").value.trim(), h = $("uhint");
+  nameFree = false;
+  if (!USERNAME.test(name)) { h.className = "hint bad"; h.textContent = "3 to 16 letters, digits or _"; return; }
+  h.className = "hint muted"; h.textContent = "Checking…";
+  checkTimer = setTimeout(async () => {
+    const { data, error } = await sb.rpc("username_available", { name });
+    if ($("username").value.trim() !== name) return;
+    if (error) { h.className = "hint bad"; h.textContent = "Could not check, try again"; return; }
+    nameFree = data === true;
+    h.className = nameFree ? "hint good" : "hint bad";
+    h.textContent = nameFree ? `${name} is free` : `${name} is taken`;
+  }, 350);
+};
+
+function fail(text) { $("msg").className = "msg bad"; $("msg").textContent = text; $("go").disabled = false; }
+
+$("go").onclick = async () => {
+  const userCode = $("code").value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const email = $("email").value.trim(), password = $("password").value;
+  if (userCode.length !== 8) return fail("Type the 8-character code your TV shows.");
+  if (!email || password.length < 8) return fail("E-mail and a password of at least 8 characters, please.");
+  $("go").disabled = true; $("msg").className = "msg muted"; $("msg").textContent = "One moment…";
+
+  let session;
+  if (mode === "up") {
+    const username = $("username").value.trim();
+    if (!USERNAME.test(username) || !nameFree) return fail("Choose a username that is free.");
+    const { data, error } = await sb.auth.signUp({ email, password, options: { data: { username } } });
+    if (error) return fail(/taken|database error/i.test(error.message) ? "That username or e-mail is already used." : error.message);
+    session = data.session;
+    if (!session) return fail("Account made, but signing in needs a confirmed e-mail. Ask the owner to switch e-mail confirmation off.");
+  } else {
+    const { data, error } = await sb.auth.signInWithPassword({ email, password });
+    if (error) return fail("E-mail or password is not right.");
+    session = data.session;
+  }
+
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/device-login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY, Authorization: `Bearer ${session.access_token}` },
+    body: JSON.stringify({ action: "approve", user_code: userCode }),
+  });
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok) return fail(out.error ? out.error[0].toUpperCase() + out.error.slice(1) + "." : "Could not link the console, try again.");
+
+  const { data: prof } = await sb.from("profiles").select("username").eq("id", session.user.id).maybeSingle();
+  // This page keeps nothing. Only this page's session ("local"): the default signs out every
+  // session of the account, the console's new one included.
+  await sb.auth.signOut({ scope: "local" });
+  $("form").hidden = true; $("done").hidden = false;
+  $("who").textContent = prof ? `Signed in as ${prof.username}.` : "";
+};
+</script>
+</body>
+</html>
